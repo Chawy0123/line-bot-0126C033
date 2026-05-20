@@ -1,0 +1,178 @@
+# LINE 官方帳號聊天機器人後端 (Python + Flask)
+
+本專案是一個基於 **Python + Flask** 框架開發的 LINE 官方帳號 (LINE Official Account) 聊天機器人後端。本專案已完全優化，支援在本地進行測試，並能完美部署至 **Render** 雲端平台。
+
+---
+
+## 📂 專案結構說明
+
+本專案結構非常簡潔，適合初學者學習與後續擴充：
+
+```text
+0126C033/
+├── app.py              # Flask 核心主程式 (包含 Webhook 接收與關鍵字邏輯，附詳細註解)
+├── requirements.txt    # Python 專案套件依賴清單
+├── .env.example        # 環境變數設定範例檔 (不含敏感金鑰)
+├── .gitignore          # Git 忽略檔案設定 (防止將敏感金鑰與快取上傳至 GitHub)
+└── README.md           # 本說明文件 (提供本地與雲端部署教學)
+```
+
+---
+
+## 🤖 機器人功能設計
+
+此聊天機器人具備智慧關鍵字判斷邏輯：
+
+1. **身分相關問題**：
+   - 當使用者傳送包含以下關鍵字（不限於此）的訊息時：
+     * `你是誰`、`你叫什麼`、`你的名字是什麼`、`介紹你自己`、`你的身分是什麼`、`你是哪位`、`你的學號是多少`、`學號`、`你是誰的機器人`
+   - 機器人將固定回覆：
+     > **「我是邱家育的機器人，學號是0126C033。」**
+
+2. **一般問題**：
+   - 當使用者詢問其他任何非身分相關問題時（例如：詢問美食、旅遊、日常問候），機器人會固定回覆：
+     > **「我目前還在學習中，之後可以回答更多問題。」**
+
+---
+
+## 🛠️ 本地開發與測試步驟
+
+若您想在自己的電腦上先執行並測試，請按照以下步驟操作：
+
+### 第一步：安裝 Python 與套件
+1. 確保您的系統已安裝 **Python 3.8+**。
+2. 在本專案根目錄下打開終端機 (Terminal) 或命令提示字元 (CMD)。
+3. 建立並啟用 Python 虛擬環境（選用，但建議使用）：
+   ```bash
+   # Windows 系統
+   python -m venv venv
+   .\venv\Scripts\activate
+
+   # macOS / Linux 系統
+   python3 -m venv venv
+   source venv/bin/activate
+   ```
+4. 安裝專案所需套件：
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+### 第二步：設定環境變數
+1. 複製專案中的 `.env.example` 檔案並重新命名為 `.env`：
+   ```bash
+   cp .env.example .env
+   ```
+2. 使用文字編輯器打開 `.env` 檔案。
+3. 將您從 LINE Developers Console 取得的金鑰填入，如下所示：
+   ```env
+   LINE_CHANNEL_SECRET=你的_Channel_Secret（從 LINE Developers 取得）
+   LINE_CHANNEL_ACCESS_TOKEN=你的_Channel_Access_Token（從 LINE Developers 取得）
+   ```
+   > ⚠️ **重要安全性提醒**：`.env` 檔案內含敏感私鑰，已自動列於 `.gitignore` 中，**切勿將其上傳到 GitHub 公開庫**，以防止帳號被盜用！
+
+### 第三步：啟動 Flask 伺服器
+1. 在終端機執行啟動命令：
+   ```bash
+   python app.py
+   ```
+2. 當終端機顯示 `* Running on http://127.0.0.1:5000` 時，代表本地伺服器已成功啟動！
+3. 您可以開啟瀏覽器造訪 `http://127.0.0.1:5000/`，如果看見 `LINE Bot 伺服器運作中！`，代表服務狀態完全正常。
+
+---
+
+## 🌐 LINE Developers 平台設定流程
+
+在串接後端前，您需要先完成 LINE Developers Console 上的設定：
+
+1. **登入平台**：進入 [LINE Developers Console](https://developers.line.biz/) 並登入您的 LINE 帳號。
+2. **選擇 Provider 與 Channel**：
+   - 點擊左側您的 **Provider (提供者)**。
+   - 選擇您的 **Messaging API Channel (通道)**。
+3. **取得 Channel Secret**：
+   - 切換到 **Basic settings** 頁籤。
+   - 往下拉找到 **Channel secret**，複製這串字串。
+4. **取得 Channel Access Token**：
+   - 切換到 **Messaging API** 頁籤。
+   - 往下拉到最底部找到 **Channel access token (long-lived)**。
+   - 點擊 **Issue** 產生 Token 並將其完整複製。
+5. **填回金鑰**：
+   - 將上述取得的兩個字串分別填入您本地專案的 `.env` 檔案中，或是部署到 Render 時的環境變數中。
+
+---
+
+## 🚀 部署到 Render 雲端平台
+
+由於 LINE 的 Webhook 必須使用公開的 HTTPS 網址，因此我們需要將專案部署到網路上。**Render** 是一個提供免費託管服務的絕佳平台。
+
+### 部署前置準備
+1. 將此專案程式碼（不包含 `.env`）上傳到您的 **GitHub** 個人儲存庫 (Repository)。
+
+### Render 部署步驟
+1. 註冊並登入 [Render](https://render.com/)。
+2. 在 Render Dashboard 點擊右上角的 **New +**，然後選擇 **Web Service**。
+3. 連結您的 GitHub 帳號，並在清單中選擇您剛才上傳的 LINE Bot 專案儲存庫。
+4. 填寫 Web Service 部署設定資訊：
+   - **Name**: `line-bot-0126c033` (或您自訂的名稱)
+   - **Region**: 建議選擇 `Singapore` (新加坡，離台灣較近，延遲較低)
+   - **Branch**: `main` (或是您的預設開發分支)
+   - **Language**: `Python`
+   - **Build Command**:
+     ```bash
+     pip install -r requirements.txt
+     ```
+   - **Start Command**:
+     ```bash
+     gunicorn app:app
+     ```
+   - **Instance Type**: 選擇 `Free` (免費版)
+
+5. **設定環境變數 (Environment Variables)**：
+   - 在設定頁面中找到 **Environment** 或 **Advanced** 展開設定。
+   - 點擊 **Add Environment Variable**，新增以下兩個變數：
+     | Key | Value |
+     | :--- | :--- |
+     | `LINE_CHANNEL_SECRET` | 貼上你的 Channel Secret |
+     | `LINE_CHANNEL_ACCESS_TOKEN` | 貼上你的 Channel Access Token |
+   
+6. 點擊 **Create Web Service** 開始部署。
+7. 部署完成後，您會在頁面左上角看到您的專案專屬網址，格式如下：
+   `https://你的網域.onrender.com`
+
+---
+
+## 🔗 設定 LINE Webhook 連結與防衝突設定
+
+當 Render 成功部署完成後，請將網址設定回 LINE Developers：
+
+### 1. 填寫 Webhook URL
+1. 返回 **LINE Developers Console** 的 **Messaging API** 頁籤。
+2. 找到 **Webhook URL** 區塊，點擊 **Edit**。
+3. 填入您的部署網址加上 `/webhook` 路徑，例如：
+   ```text
+   https://你的網域.onrender.com/webhook
+   ```
+4. 點擊 **Save**。
+5. 點擊 **Update** 後，點擊旁邊的 **Verify** (驗證) 按鈕。若顯示 **Success**，即代表 LINE 伺服器已成功與您的 Render 後端完成通訊！
+6. ⚠️ **務必將「Use webhook」開關切換為「開啟 (On)」狀態**。
+
+### 2. 停用 LINE 官方預設自動回覆（極重要！）
+為了避免 LINE 官方帳號自帶的系統機器人與您的 Python 後端程式同時回覆，造成訊息衝突，請關閉預設功能：
+1. 前往 **LINE Official Account Manager** 頁面（或在 LINE Developers 點擊 **LINE Official Account Manager** 連結）。
+2. 進入您帳號的 **設定 (Settings)** -> **回應設定 (Response settings)**。
+3. 進行以下調整：
+   - **詳細設定** 中的 **自動回應訊息 (Auto-response messages)**：設為 **停用 (Disabled)**。
+   - **詳細設定** 中的 **Webhook**：設為 **啟用 (Enabled)**。
+
+---
+
+## 🧪 測試 LINE Bot
+
+一切設定完成後，您可以用手機進行測試了！
+
+1. 在 LINE Developers Console 的 **Messaging API** 頁籤中，掃描頁面上的 **QR Code**，將您的聊天機器人加為 LINE 好友。
+2. **測試身分問答**：
+   - 輸入：`你是誰` 或 `你的學號是多少`
+   - 預期回覆：`我是邱家育的機器人，學號是0126C033。`
+3. **測試一般問題**：
+   - 輸入：`基隆有什麼景點？` 或 `今天吃什麼？`
+   - 預期回覆：`我目前還在學習中，之後可以回答更多問題。`
