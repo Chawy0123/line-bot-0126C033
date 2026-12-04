@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 import os
+import re
 import sys
 from flask import Flask, request, abort
 from dotenv import load_dotenv
+from meeting import MeetingServiceError, summarize_meeting
 # ==========================================
 # 1. 載入環境變數
 # ==========================================
@@ -37,7 +39,7 @@ handler = WebhookHandler(LINE_CHANNEL_SECRET)
 # 用於瀏覽器直接開啟或 Render 平台的心跳檢測 (Health Check)
 @app.route("/", methods=['GET'])
 def index():
-    return "LINE Bot 伺服器運作中！", 200
+    return "LINE Bot 伺服器運作中！", 200, {"X-Meeting-Assistant": "1"}
 # (B) Webhook 路由 (POST /webhook)
 # LINE 官方帳號收到使用者訊息時，會將訊息以 POST 請求發送到這個路徑
 @app.route("/webhook", methods=['POST'])
@@ -50,7 +52,6 @@ def callback():
         abort(400)
     # 取得請求的內容本文 (Body)，格式為 JSON 字串
     body = request.get_data(as_text=True)
-    app.logger.info(f"收到 Webhook 事件內容: {body}")
     # 驗證簽章並處理事件
     try:
         handler.handle(body, signature)
@@ -58,7 +59,7 @@ def callback():
         app.logger.error("【簽章驗證失敗】請檢查您的 LINE_CHANNEL_SECRET 是否填寫正確！")
         abort(400)
     except Exception as e:
-        app.logger.error(f"【處理 Webhook 時發生未知錯誤】: {e}")
+        app.logger.error("Webhook 處理失敗：%s", type(e).__name__)
         abort(500)
     # 回傳 HTTP Status 200 OK 給 LINE 伺服器
     return 'OK', 200
@@ -220,18 +221,27 @@ RESPONSE_CATEGORIES = [
 # ==========================================
 # 5. LINE 訊息事件處理邏輯 (Message Handler)
 # ==========================================
+MEETING_COMMAND = re.compile(r"^整理會議(?:[：:]|\s+|$)")
+
+
 def get_reply(message: str) -> str:
-    """
-    根據使用者訊息內容，依序比對各個分類的關鍵字。
-    找到第一個符合的分類就回傳對應的回覆文字。
-    如果所有分類都不符合，則回傳預設的「學習中」訊息。
-    參數:
-        message (str): 使用者傳送的原始訊息文字
-    回傳:
-        str: 機器人應該回覆的文字
-    """
+    """優先處理會議指令，其餘訊息依序比對原有的關鍵字。"""
     # 前處理：去除首尾空白，並將英文字母統一轉為小寫，提升比對準確率
-    processed = message.strip().lower()
+    text = message.strip()
+    command = MEETING_COMMAND.match(text)
+    if command:
+        notes = text[command.end():].strip()
+        if not notes:
+            return "請貼上會議內容，例如：整理會議：阿明週五前交海報，場地待確認。"
+        if len(notes) > 4000:
+            return "會議內容超過 4,000 字，請分段貼上再整理。"
+        try:
+            return summarize_meeting(notes)
+        except MeetingServiceError as error:
+            app.logger.warning("Gemini 會議整理失敗：%s", error)
+            return "AI 暫時無法整理會議，請稍後重試。"
+
+    processed = text.lower()
     # 依序遍歷每個分類
     for category in RESPONSE_CATEGORIES:
         # 檢查此分類的每個關鍵字是否出現在訊息中
@@ -246,7 +256,7 @@ def get_reply(message: str) -> str:
 def handle_message(event):
     # 1. 取得使用者所發送的原始文字訊息內容
     user_message = event.message.text
-    # 2. 呼叫輔助函式，依關鍵字分類決定回覆內容
+    # 2. 處理會議指令或原有的關鍵字回覆
     reply_text = get_reply(user_message)
     # 3. 將回覆文字封裝成 LINE Bot SDK 的 TextSendMessage 格式，並發送回 LINE 伺服器
     try:
@@ -254,9 +264,8 @@ def handle_message(event):
             event.reply_token,  # 回覆金鑰 (Reply Token)，每個事件都有唯一金鑰且只能使用一次
             TextSendMessage(text=reply_text)
         )
-        app.logger.info(f"成功回覆訊息。使用者輸入: '{user_message}' -> 回覆類別匹配完成")
     except Exception as e:
-        app.logger.error(f"【發送回覆訊息失敗】: {e}")
+        app.logger.error("LINE 回覆失敗：%s", type(e).__name__)
 # ==========================================
 # 6. 程式啟動入口
 # ==========================================
@@ -265,4 +274,4 @@ if __name__ == "__main__":
     # 當部署到 Render 時，Render 會使用 gunicorn 啟動，此區塊不會被執行
     port = int(os.environ.get('PORT', 5000))
     print(f"正在啟動本機測試伺服器，請將 Webhook 指向 http://127.0.0.1:{port}/webhook")
-    app.run(host='0.0.0.0', port=port, debug=True)
+    app.run(host='0.0.0.0', port=port)

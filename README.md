@@ -1,5 +1,19 @@
 # LINE 官方帳號聊天機器人後端 (Python + Flask)
 
+## 11/20 LINE AI 助理練習｜會議紀錄
+
+在 LINE 貼上「整理會議：」與筆記，助理會回傳摘要、已決事項、行動項目和待確認事項。找不到負責人或期限時會標「未指定」。每則筆記獨立處理。
+
+> 整理會議：迎新海報確定用藍色。小安週五前交初稿，小宇去問活動中心能不能借場地，期限未定。活動日期下次再決定。
+
+Flask 收到 LINE Messaging API 的 webhook 後，先用 LINE SDK 驗證簽章。符合「整理會議」指令時，後端把筆記送到 Gemini GenerateContent API（預設 `gemini-3.5-flash-lite`），再用 LINE 的 reply token 把模型生成的文字回傳。其他訊息沿用既有關鍵字功能。
+
+使用既有的 Render 服務時，在 **Environment** 加上 `GEMINI_API_KEY`，儲存並重新部署。LINE Channel Secret、Channel Access Token 與 `/webhook` 沿用現有設定。若在本機啟動，則將金鑰填入未追蹤的 `.env`。可以在 [Google AI Studio](https://aistudio.google.com/apikey) 建立金鑰。
+
+執行 `python -m unittest -v` 可驗證簽章、不同輸入的模型回覆轉送、缺少金鑰處理和舊指令。這些測試替換外部 API，實際驗收時請在 LINE 傳送上方的範例，截下送出的文字與 bot 的回覆。也可再傳一段不同的筆記，檢查待辦與期限是否隨輸入改變。請用虛構筆記示範，因為助理會將指令中的筆記送給 Gemini。
+
+參考 [LINE Webhook 簽章](https://developers.line.biz/en/docs/messaging-api/verify-webhook-signature/) 與 [Gemini GenerateContent API](https://ai.google.dev/api/generate-content)。
+
 本專案是一個基於 **Python + Flask** 框架開發的 LINE 官方帳號 (LINE Official Account) 聊天機器人後端。本專案已完全優化，支援在本地進行測試，並能完美部署至 **Render** 雲端平台。
 
 ---
