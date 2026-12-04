@@ -10,6 +10,7 @@ env/
 
 # Environment variables
 .env
+data-reservations.sqlite3*
 
 # Python cache
 __pycache__/

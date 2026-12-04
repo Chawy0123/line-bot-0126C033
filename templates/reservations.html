@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>餐廳訂位一覽</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='reservations.css') }}">
+</head>
+<body>
+<main>
+  <header>
+    <h1>餐廳訂位一覽</h1>
+    <p>午餐 11:30～14:30　晚餐 17:00～20:00</p>
+  </header>
+  <div class="date-controls">
+    {% if previous %}<a href="{{ url_for('reservation_dashboard', date=previous) }}">前一天</a>{% endif %}
+    <form method="get" action="{{ url_for('reservation_dashboard') }}">
+      <label for="day">查詢日期</label>
+      <input id="day" type="date" name="date" value="{{ day }}" required>
+      <button type="submit">查詢</button>
+    </form>
+    {% if following %}<a href="{{ url_for('reservation_dashboard', date=following) }}">後一天</a>{% endif %}
+    <a href="{{ url_for('reservation_dashboard', date=today) }}">今天</a>
+  </div>
+  <h2 class="active-date"><time datetime="{{ day }}">{{ day }}</time></h2>
+  <dl class="totals">
+    <div><dt>2 人桌</dt><dd>{{ small_total }} 張</dd></div>
+    <div><dt>4 人桌</dt><dd>{{ large_total }} 張</dd></div>
+    <div><dt>已確認訂位</dt><dd>{{ bookings|length }} 筆</dd></div>
+  </dl>
+  <div class="tables">
+    <section aria-labelledby="availability">
+      <h2 id="availability">各時段剩餘桌數</h2>
+      <p>以入座後 90 分鐘計算，同一張桌的用餐時間不得重疊。</p>
+      <table>
+        <thead><tr><th scope="col">入座時間</th><th scope="col">2 人桌</th><th scope="col">4 人桌</th></tr></thead>
+        <tbody>
+        {% for slot in slots %}
+          <tr>
+            <th scope="row">{{ slot.time }}</th>
+            <td{% if not slot.small %} class="full"{% endif %}>{{ slot.small }} / {{ small_total }}{% if not slot.small %} · 滿{% endif %}</td>
+            <td{% if not slot.large %} class="full"{% endif %}>{{ slot.large }} / {{ large_total }}{% if not slot.large %} · 滿{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    <section aria-labelledby="confirmed">
+      <h2 id="confirmed">已確認訂位</h2>
+      {% if bookings %}
+      <table>
+        <thead><tr><th scope="col">用餐時間</th><th scope="col">人數</th><th scope="col">桌位</th></tr></thead>
+        <tbody>
+        {% for booking in bookings %}
+          <tr><td>{{ booking.period }}</td><td>{{ booking.party }} 人</td><td>{{ booking.table }}（{{ booking.table_size }} 人桌）</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p>這天尚無已確認訂位。</p>
+      {% endif %}
+    </section>
+  </div>
+</main>
+</body>
+</html>

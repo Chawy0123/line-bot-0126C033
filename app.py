@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
 import os
+import hmac
 import re
+import sqlite3
 import sys
-from flask import Flask, request, abort
+from datetime import date, timedelta
+from flask import Flask, request, abort, render_template
 from dotenv import load_dotenv
 from meeting import MeetingServiceError, summarize_meeting
+from reservations import BookingStore, TABLES, booking_reply, local_now
 # ==========================================
 # 1. 載入環境變數
 # ==========================================
@@ -21,6 +25,7 @@ from linebot.models import MessageEvent, TextMessage, TextSendMessage
 # 2. 初始化 Flask 伺服器與 LINE Bot 設定
 # ==========================================
 app = Flask(__name__)
+booking_store = BookingStore(os.environ.get("BOOKING_DB_PATH") or "data-reservations.sqlite3")
 # 從環境變數讀取 LINE 密鑰
 LINE_CHANNEL_SECRET = os.getenv('LINE_CHANNEL_SECRET')
 LINE_CHANNEL_ACCESS_TOKEN = os.getenv('LINE_CHANNEL_ACCESS_TOKEN')
@@ -40,6 +45,24 @@ handler = WebhookHandler(LINE_CHANNEL_SECRET)
 @app.route("/", methods=['GET'])
 def index():
     return "LINE Bot 伺服器運作中！", 200, {"X-Meeting-Assistant": "1"}
+
+
+@app.get("/reservations")
+def reservation_dashboard():
+    try:
+        day = date.fromisoformat(request.args.get("date", local_now().date().isoformat()))
+    except ValueError:
+        abort(400, "請輸入有效日期（YYYY-MM-DD）。")
+    bookings, slots = booking_store.day_view(day.isoformat())
+    return render_template(
+        "reservations.html",
+        day=day.isoformat(),
+        previous=(day - timedelta(days=1)).isoformat() if day > date.min else None,
+        following=(day + timedelta(days=1)).isoformat() if day < date.max else None,
+        today=local_now().date().isoformat(),
+        small_total=len(TABLES[2]), large_total=len(TABLES[4]),
+        bookings=bookings, slots=slots,
+    ), 200, {"Cache-Control": "no-store"}
 # (B) Webhook 路由 (POST /webhook)
 # LINE 官方帳號收到使用者訊息時，會將訊息以 POST 請求發送到這個路徑
 @app.route("/webhook", methods=['POST'])
@@ -257,7 +280,18 @@ def handle_message(event):
     # 1. 取得使用者所發送的原始文字訊息內容
     user_message = event.message.text
     # 2. 處理會議指令或原有的關鍵字回覆
-    reply_text = get_reply(user_message)
+    user_id = getattr(event.source, "user_id", None) if event.source.type == "user" else None
+    customer = (
+        hmac.digest(LINE_CHANNEL_SECRET.encode(), user_id.encode(), "sha256").hex()
+        if user_id else None
+    )
+    try:
+        reply_text = booking_reply(user_message.strip(), customer, booking_store)
+    except sqlite3.Error as error:
+        app.logger.error("訂位資料庫處理失敗：%s", type(error).__name__)
+        reply_text = "訂位系統暫時忙碌，請稍後重送原指令。"
+    if reply_text is None:
+        reply_text = get_reply(user_message)
     # 3. 將回覆文字封裝成 LINE Bot SDK 的 TextSendMessage 格式，並發送回 LINE 伺服器
     try:
         line_bot_api.reply_message(
