@@ -314,6 +314,10 @@ class AssignmentScenario(TestCase):
             self.assertIn("指定假姓名", self.send(f"訂位 {DAY} 18:00 2 測試01 0900-000-009"))
             self.assertIn("訂位成功", self.book(1))
             self.assertEqual(bot.booking_store.day_view(DAY)[0], [])
+            with patch.object(bot, "SIMULATION_PUSH", True), patch.object(bot.line_bot_api, "push_message") as push:
+                self.send(f"設定時間 {DAY} 17:00")
+                self.assertEqual(push.call_args.args[0], "Utest")
+                self.assertIn("用餐提醒", push.call_args.args[1].text)
 
     def test_legacy_database_migration_keeps_existing_booking(self):
         legacy_path = Path(self.folder) / "legacy.sqlite3"

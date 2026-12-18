@@ -346,12 +346,14 @@ def is_test_account(user_id, customer):
     return bool(customer and simulation_store is not None and customer == simulation_store.test_operator())
 
 
-def send_booking_notice(recipient, message, retry_key, *, simulation=False):
+def send_booking_notice(recipient, message, retry_key, *, simulation=False, operator=None):
     if simulation and not SIMULATION_PUSH:
         return True
-    recipient_key = hmac.digest(LINE_CHANNEL_SECRET.encode(), recipient.encode(), "sha256").hex()
-    if simulation and not is_test_account(recipient, recipient_key):
-        return False
+    if simulation:
+        recipient_key = hmac.digest(LINE_CHANNEL_SECRET.encode(), recipient.encode(), "sha256").hex()
+        authorized = recipient == SIMULATION_USER if SIMULATION_USER else recipient_key == operator
+        if not authorized:
+            return False
     try:
         line_bot_api.push_message(
             recipient, TextSendMessage(text=message), retry_key=retry_key, timeout=3,
@@ -370,8 +372,9 @@ def run_booking_jobs():
     for store in (booking_store, simulation_store):
         if store is not None:
             store.tick()
+            operator = store.test_operator() if store.simulation and SIMULATION_PUSH and not SIMULATION_USER else None
             store.deliver(lambda user, message, key: send_booking_notice(
-                user, message, key, simulation=store.simulation,
+                user, message, key, simulation=store.simulation, operator=operator,
             ))
 
 
