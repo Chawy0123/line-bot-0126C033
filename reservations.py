@@ -214,6 +214,11 @@ class BookingStore:
             (int(self.simulation),),
         )
         db.execute("""
+            CREATE TABLE IF NOT EXISTS booking_test_operator (
+                id INTEGER PRIMARY KEY CHECK (id = 1), customer TEXT NOT NULL
+            )
+        """)
+        db.execute("""
             CREATE TABLE IF NOT EXISTS booking_notices (
                 id INTEGER PRIMARY KEY, kind TEXT NOT NULL, code TEXT NOT NULL,
                 recipient TEXT NOT NULL, message TEXT NOT NULL, retry_key TEXT NOT NULL,
@@ -480,6 +485,16 @@ class BookingStore:
         with self.transaction() as (_, now, __):
             return datetime.fromtimestamp(now, TAIPEI)
 
+    def test_operator(self):
+        with self.transaction() as (db, _, __):
+            row = db.execute("SELECT customer FROM booking_test_operator WHERE id = 1").fetchone()
+            return row[0] if row else None
+
+    def pair_test_operator(self, customer):
+        with self.transaction() as (db, _, __):
+            db.execute("INSERT OR IGNORE INTO booking_test_operator VALUES (1, ?)", (customer,))
+            return db.execute("SELECT customer FROM booking_test_operator WHERE id = 1").fetchone()[0] == customer
+
     def set_time(self, moment):
         if not self.simulation:
             raise ValueError("模擬時間只在測試模式開放。")
@@ -674,6 +689,10 @@ def _booking_request(text, customer, recipient, store):
         if len(name_phone) != 2 or len(name_phone[0]) > 40 or not (phone := normalize_phone(name_phone[1])):
             return "請提供 40 字以內的姓名與有效手機號碼，並以空格分隔。"
         name = name_phone[0]
+        if store.simulation and not any(
+            (name, phone) == (f"測試{i:02}", f"0900000{i:03}") for i in range(1, 10)
+        ):
+            return "作業測試請使用 P01～P09 的指定假姓名與手機。"
         status, result = store.request(customer, day, start, int(party), name, phone, recipient)
         if status == "duplicate":
             entry, matches = result

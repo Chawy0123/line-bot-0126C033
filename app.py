@@ -41,6 +41,7 @@ handler = WebhookHandler(LINE_CHANNEL_SECRET)
 SIMULATION = os.getenv("BOOKING_SIMULATION") == "1"
 SIMULATION_USER = os.getenv("BOOKING_SIMULATION_USER_ID")
 SIMULATION_PUSH = os.getenv("BOOKING_SIMULATION_PUSH") == "1"
+SIMULATION_PAIR_CODE = os.getenv("BOOKING_SIMULATION_PAIR_CODE", "")
 booking_store = BookingStore(
     os.getenv("BOOKING_DB_PATH") or "data-reservations.sqlite3",
     phone_secret=LINE_CHANNEL_SECRET.encode(),
@@ -48,7 +49,7 @@ booking_store = BookingStore(
 simulation_store = BookingStore(
     os.getenv("BOOKING_SIMULATION_DB_PATH") or "data-reservations-simulation.sqlite3",
     simulation=True, phone_secret=LINE_CHANNEL_SECRET.encode(),
-) if SIMULATION and SIMULATION_USER else None
+) if SIMULATION and (SIMULATION_USER or SIMULATION_PAIR_CODE) else None
 # ==========================================
 # 3. 建立網頁伺服器路由 (Routes)
 # ==========================================
@@ -304,14 +305,25 @@ def handle_message(event):
         hmac.digest(LINE_CHANNEL_SECRET.encode(), user_id.encode(), "sha256").hex()
         if user_id else None
     )
-    test_account = bool(user_id and user_id == SIMULATION_USER)
-    store = simulation_store if simulation_store is not None and test_account else booking_store
-    if store.simulation and not test_account:
-        customer = None
     try:
-        reply_text = booking_reply(
-            user_message.strip(), customer, store, recipient=user_id, clock_allowed=test_account,
-        )
+        text = user_message.strip()
+        test_account = is_test_account(user_id, customer)
+        if text == "作業測試" or text.startswith("作業測試 "):
+            code = text.removeprefix("作業測試").strip()
+            if (customer and simulation_store is not None and not SIMULATION_USER
+                    and SIMULATION_PAIR_CODE and hmac.compare_digest(code.encode(), SIMULATION_PAIR_CODE.encode())):
+                test_account = simulation_store.pair_test_operator(customer)
+            reply_text = (
+                "已開啟作業測試。請先輸入：設定時間 2026-12-24 09:00"
+                if test_account else "請輸入正確的作業測試配對碼。"
+            )
+        else:
+            store = simulation_store if simulation_store is not None and test_account else booking_store
+            if store.simulation and not test_account:
+                customer = None
+            reply_text = booking_reply(
+                text, customer, store, recipient=user_id, clock_allowed=test_account,
+            )
     except sqlite3.Error as error:
         app.logger.error("訂位資料庫處理失敗：%s", type(error).__name__)
         reply_text = "訂位系統暫時忙碌，請稍後重送原指令。"
@@ -328,10 +340,17 @@ def handle_message(event):
 # ==========================================
 # 6. 程式啟動入口
 # ==========================================
+def is_test_account(user_id, customer):
+    if SIMULATION_USER:
+        return bool(user_id and user_id == SIMULATION_USER)
+    return bool(customer and simulation_store is not None and customer == simulation_store.test_operator())
+
+
 def send_booking_notice(recipient, message, retry_key, *, simulation=False):
     if simulation and not SIMULATION_PUSH:
         return True
-    if simulation and recipient != SIMULATION_USER:
+    recipient_key = hmac.digest(LINE_CHANNEL_SECRET.encode(), recipient.encode(), "sha256").hex()
+    if simulation and not is_test_account(recipient, recipient_key):
         return False
     try:
         line_bot_api.push_message(

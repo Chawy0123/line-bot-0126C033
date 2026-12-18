@@ -303,6 +303,18 @@ class AssignmentScenario(TestCase):
             self.assertEqual(push.call_args.kwargs["retry_key"], first_key)
             self.assertEqual(len(self.notifications("11:01")), 1)
 
+    def test_one_time_chat_pairing(self):
+        with patch.object(bot, "SIMULATION_USER", None), patch.object(bot, "SIMULATION_PAIR_CODE", "test-code"):
+            self.assertIn("授權測試帳號", self.send("模擬時間"))
+            self.assertIn("正確", self.send("作業測試 wrong"))
+            self.assertIn("已開啟", self.send("作業測試 test-code"))
+            self.assertIn("09:00", self.send("模擬時間"))
+            self.assertEqual(webhook("作業測試 test-code", user_id="Uother").status_code, 200)
+            self.assertIn("正確", self.trace[-1][1])
+            self.assertIn("指定假姓名", self.send(f"訂位 {DAY} 18:00 2 測試01 0900-000-009"))
+            self.assertIn("訂位成功", self.book(1))
+            self.assertEqual(bot.booking_store.day_view(DAY)[0], [])
+
     def test_legacy_database_migration_keeps_existing_booking(self):
         legacy_path = Path(self.folder) / "legacy.sqlite3"
         with closing(sqlite3.connect(legacy_path)) as db, db:

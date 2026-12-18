@@ -19,6 +19,7 @@
 - 使用 Python 3.10 以上，執行 `python -m pip install -r requirements.txt`，再執行 `python app.py`。Render 使用既有的 `gunicorn app:app` 啟動指令，`gunicorn.conf.py` 會啟動預約排程。排程每兩秒檢查一次。服務需保持執行才能在用餐前 60 分鐘送出提醒。需跨重啟保留資料時，請將 `BOOKING_DB_PATH` 指向持久化磁碟。
 - 本機跑 `python -m unittest -v`。若需重新產生逐項原始資料，執行 `python test_assignment.py --evidence 測試輸出目錄`。這會使用空白暫存資料庫和測試簽章，依序執行 T01～T19、B1、B2，將實際回覆和看板快照寫到指定目錄的 `results.json`。 [測試報告與截圖](測試報告.md)
 - 若要用自己的 LINE 測試，在本機 `.env` 或 Render 的 Environment 設定 `BOOKING_SIMULATION=1`、`BOOKING_SIMULATION_USER_ID` 和獨立的 `BOOKING_SIMULATION_DB_PATH`。指定帳號的訂位指令會進入測試資料庫，測試看板位於 `/reservations?simulation=1&date=2026-12-24`。其他帳號繼續使用一般訂位。模擬時計用 `設定時間 2026-12-24 09:00` 啟動。提醒依序以 `11:00`、`17:00`、`17:30`（完整日期格式）測試，`17:41` 驗證候補逾時。看板會顯示目前模擬時間。
+- 也可用 `BOOKING_SIMULATION_PAIR_CODE` 開啟手機配對，將自訂的隨機配對碼填入環境變數並留空 `BOOKING_SIMULATION_USER_ID`，在 LINE 傳送 `作業測試 配對碼`。測試資料庫會綁定第一個成功配對的帳號。測試模式只接受 P01～P09 的假姓名和手機組合。
 - 模擬模式預設將推播寫進測試記錄。需要拍 LINE 手機端推播時，在測試服務設 `BOOKING_SIMULATION_PUSH=1`。使用指定假資料並集中跑一輪，設定到期時間後讓排程處理即可。正式模式的推播使用 LINE 的重試識別碼，避免已被 LINE 接受的訊息重複送出。 [LINE Messaging API 重試說明](https://developers.line.biz/en/docs/messaging-api/retrying-api-request/)
 - Channel Secret、Channel Access Token、Gemini API key 由環境載入。本機的 `.env` 與 SQLite 檔案都在 `.gitignore` 的忽略範圍。
 
