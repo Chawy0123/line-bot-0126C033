@@ -9,15 +9,16 @@ from unittest.mock import patch
 with patch.dict("os.environ", {
     "LINE_CHANNEL_SECRET": "test-secret",
     "LINE_CHANNEL_ACCESS_TOKEN": "test-token",
+    "BOOKING_SIMULATION": "0",
 }):
     from app import app, line_bot_api
 
 
-def webhook(text, signature=None):
+def webhook(text, signature=None, user_id="Utest"):
     body = json.dumps({"events": [{
         "type": "message",
         "timestamp": 1760000000000,
-        "source": {"type": "user", "userId": "Utest"},
+        "source": {"type": "user", "userId": user_id},
         "replyToken": "test-reply",
         "message": {"type": "text", "id": "123", "text": text},
     }]}).encode()

@@ -11,6 +11,7 @@ env/
 # Environment variables
 .env
 data-reservations.sqlite3*
+data-reservations-simulation.sqlite3*
 
 # Python cache
 __pycache__/

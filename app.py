@@ -4,11 +4,13 @@ import hmac
 import re
 import sqlite3
 import sys
+from threading import Thread
+from time import sleep
 from datetime import date, timedelta
 from flask import Flask, request, abort, render_template
 from dotenv import load_dotenv
 from meeting import MeetingServiceError, summarize_meeting
-from reservations import BookingStore, TABLES, booking_reply, local_now
+from reservations import BookingStore, TABLES, booking_reply
 # ==========================================
 # 1. 載入環境變數
 # ==========================================
@@ -19,13 +21,12 @@ load_dotenv()
 # - LineBotApi: 用來發送訊息、呼叫 LINE Messaging API 的各項功能
 # - WebhookHandler: 用來接收、驗證並處理由 LINE 傳送過來的 Webhook 事件
 from linebot import LineBotApi, WebhookHandler
-from linebot.exceptions import InvalidSignatureError
+from linebot.exceptions import InvalidSignatureError, LineBotApiError
 from linebot.models import MessageEvent, TextMessage, TextSendMessage
 # ==========================================
 # 2. 初始化 Flask 伺服器與 LINE Bot 設定
 # ==========================================
 app = Flask(__name__)
-booking_store = BookingStore(os.environ.get("BOOKING_DB_PATH") or "data-reservations.sqlite3")
 # 從環境變數讀取 LINE 密鑰
 LINE_CHANNEL_SECRET = os.getenv('LINE_CHANNEL_SECRET')
 LINE_CHANNEL_ACCESS_TOKEN = os.getenv('LINE_CHANNEL_ACCESS_TOKEN')
@@ -37,6 +38,17 @@ if not LINE_CHANNEL_SECRET or not LINE_CHANNEL_ACCESS_TOKEN:
 # 實例化 LINE API 物件與 Webhook 處理器
 line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN)
 handler = WebhookHandler(LINE_CHANNEL_SECRET)
+SIMULATION = os.getenv("BOOKING_SIMULATION") == "1"
+SIMULATION_USER = os.getenv("BOOKING_SIMULATION_USER_ID")
+SIMULATION_PUSH = os.getenv("BOOKING_SIMULATION_PUSH") == "1"
+booking_store = BookingStore(
+    os.getenv("BOOKING_DB_PATH") or "data-reservations.sqlite3",
+    phone_secret=LINE_CHANNEL_SECRET.encode(),
+)
+simulation_store = BookingStore(
+    os.getenv("BOOKING_SIMULATION_DB_PATH") or "data-reservations-simulation.sqlite3",
+    simulation=True, phone_secret=LINE_CHANNEL_SECRET.encode(),
+) if SIMULATION and SIMULATION_USER else None
 # ==========================================
 # 3. 建立網頁伺服器路由 (Routes)
 # ==========================================
@@ -49,19 +61,26 @@ def index():
 
 @app.get("/reservations")
 def reservation_dashboard():
+    simulation = request.args.get("simulation") == "1"
+    store = simulation_store if simulation else booking_store
+    if store is None:
+        abort(404)
+    now = store.now()
     try:
-        day = date.fromisoformat(request.args.get("date", local_now().date().isoformat()))
+        day = date.fromisoformat(request.args.get("date", now.date().isoformat()))
     except ValueError:
         abort(400, "請輸入有效日期（YYYY-MM-DD）。")
-    bookings, slots = booking_store.day_view(day.isoformat())
+    bookings, slots, held, waiting, notices = store.dashboard(day.isoformat())
     return render_template(
         "reservations.html",
         day=day.isoformat(),
         previous=(day - timedelta(days=1)).isoformat() if day > date.min else None,
         following=(day + timedelta(days=1)).isoformat() if day < date.max else None,
-        today=local_now().date().isoformat(),
+        today=now.date().isoformat(),
         small_total=len(TABLES[2]), large_total=len(TABLES[4]),
-        bookings=bookings, slots=slots,
+        bookings=bookings, slots=slots, held=held, waiting=waiting, notices=notices,
+        simulated_time=now.strftime("%Y-%m-%d %H:%M") if store.simulation else None,
+        simulation=simulation,
     ), 200, {"Cache-Control": "no-store"}
 # (B) Webhook 路由 (POST /webhook)
 # LINE 官方帳號收到使用者訊息時，會將訊息以 POST 請求發送到這個路徑
@@ -285,8 +304,14 @@ def handle_message(event):
         hmac.digest(LINE_CHANNEL_SECRET.encode(), user_id.encode(), "sha256").hex()
         if user_id else None
     )
+    test_account = bool(user_id and user_id == SIMULATION_USER)
+    store = simulation_store if simulation_store is not None and test_account else booking_store
+    if store.simulation and not test_account:
+        customer = None
     try:
-        reply_text = booking_reply(user_message.strip(), customer, booking_store)
+        reply_text = booking_reply(
+            user_message.strip(), customer, store, recipient=user_id, clock_allowed=test_account,
+        )
     except sqlite3.Error as error:
         app.logger.error("訂位資料庫處理失敗：%s", type(error).__name__)
         reply_text = "訂位系統暫時忙碌，請稍後重送原指令。"
@@ -303,9 +328,53 @@ def handle_message(event):
 # ==========================================
 # 6. 程式啟動入口
 # ==========================================
+def send_booking_notice(recipient, message, retry_key, *, simulation=False):
+    if simulation and not SIMULATION_PUSH:
+        return True
+    if simulation and recipient != SIMULATION_USER:
+        return False
+    try:
+        line_bot_api.push_message(
+            recipient, TextSendMessage(text=message), retry_key=retry_key, timeout=3,
+        )
+        return True
+    except LineBotApiError as error:
+        if error.status_code == 409 and error.accepted_request_id:
+            return True
+        app.logger.warning("LINE 推播失敗（HTTP %s）", error.status_code)
+    except Exception as error:
+        app.logger.warning("LINE 推播失敗（%s）", type(error).__name__)
+    return False
+
+
+def run_booking_jobs():
+    for store in (booking_store, simulation_store):
+        if store is not None:
+            store.tick()
+            store.deliver(lambda user, message, key: send_booking_notice(
+                user, message, key, simulation=store.simulation,
+            ))
+
+
+def start_booking_scheduler():
+    if not LINE_CHANNEL_ACCESS_TOKEN and simulation_store is None:
+        return
+
+    def poll():
+        while True:
+            try:
+                run_booking_jobs()
+            except (sqlite3.Error, ValueError) as error:
+                app.logger.error("訂位排程暫時無法執行：%s", type(error).__name__)
+            sleep(2)
+
+    Thread(target=poll, name="booking-scheduler", daemon=True).start()
+
+
 if __name__ == "__main__":
     # 本地測試時啟動 Flask 內建開發伺服器
     # 當部署到 Render 時，Render 會使用 gunicorn 啟動，此區塊不會被執行
     port = int(os.environ.get('PORT', 5000))
+    start_booking_scheduler()
     print(f"正在啟動本機測試伺服器，請將 Webhook 指向 http://127.0.0.1:{port}/webhook")
     app.run(host='0.0.0.0', port=port)

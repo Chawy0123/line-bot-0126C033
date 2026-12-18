@@ -32,3 +32,7 @@ thead { background: #e8f0e9; }
 .full { color: #9b331f; font-weight: 750; }
 :focus-visible { outline: 3px solid #9d450d; outline-offset: 2px; }
 @media (max-width: 690px) { .tables { grid-template-columns: 1fr; } }
+.simulation { color: #30566e; font-weight: 600; }
+.waitlists, .notice-log { margin-top: 1rem; }
+.notice-log article { margin: .7rem 0; padding: .7rem .9rem; border-left: 3px solid #61827a; }
+.notice-log article p { margin: .25rem 0 0; white-space: pre-line; }

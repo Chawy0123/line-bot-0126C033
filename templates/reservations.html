@@ -13,16 +13,18 @@
     <p>午餐 11:30～14:30　晚餐 17:00～20:00</p>
   </header>
   <div class="date-controls">
-    {% if previous %}<a href="{{ url_for('reservation_dashboard', date=previous) }}">前一天</a>{% endif %}
+    {% if previous %}<a href="{{ url_for('reservation_dashboard', date=previous, simulation='1' if simulation else none) }}">前一天</a>{% endif %}
     <form method="get" action="{{ url_for('reservation_dashboard') }}">
+      {% if simulation %}<input type="hidden" name="simulation" value="1">{% endif %}
       <label for="day">查詢日期</label>
       <input id="day" type="date" name="date" value="{{ day }}" required>
       <button type="submit">查詢</button>
     </form>
-    {% if following %}<a href="{{ url_for('reservation_dashboard', date=following) }}">後一天</a>{% endif %}
-    <a href="{{ url_for('reservation_dashboard', date=today) }}">今天</a>
+    {% if following %}<a href="{{ url_for('reservation_dashboard', date=following, simulation='1' if simulation else none) }}">後一天</a>{% endif %}
+    <a href="{{ url_for('reservation_dashboard', date=today, simulation='1' if simulation else none) }}">今天</a>
   </div>
   <h2 class="active-date"><time datetime="{{ day }}">{{ day }}</time></h2>
+  {% if simulated_time %}<p class="simulation">測試模式｜目前模擬時間 {{ simulated_time }}</p>{% endif %}
   <dl class="totals">
     <div><dt>2 人桌</dt><dd>{{ small_total }} 張</dd></div>
     <div><dt>4 人桌</dt><dd>{{ large_total }} 張</dd></div>
@@ -30,16 +32,16 @@
   </dl>
   <div class="tables">
     <section aria-labelledby="availability">
-      <h2 id="availability">各時段剩餘桌數</h2>
-      <p>以入座後 90 分鐘計算，同一張桌的用餐時間不得重疊。</p>
+      <h2 id="availability">各時段桌位使用</h2>
+      <p>已使用桌數包含保留中桌位，以入座後 90 分鐘計算。</p>
       <table>
         <thead><tr><th scope="col">入座時間</th><th scope="col">2 人桌</th><th scope="col">4 人桌</th></tr></thead>
         <tbody>
         {% for slot in slots %}
           <tr>
             <th scope="row">{{ slot.time }}</th>
-            <td{% if not slot.small %} class="full"{% endif %}>{{ slot.small }} / {{ small_total }}{% if not slot.small %} · 滿{% endif %}</td>
-            <td{% if not slot.large %} class="full"{% endif %}>{{ slot.large }} / {{ large_total }}{% if not slot.large %} · 滿{% endif %}</td>
+            <td{% if not slot.small %} class="full"{% endif %}>{{ small_total - slot.small }}/{{ small_total }}{% if not slot.small %} · 滿{% endif %}</td>
+            <td{% if not slot.large %} class="full"{% endif %}>{{ large_total - slot.large }}/{{ large_total }}{% if not slot.large %} · 滿{% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>
@@ -61,6 +63,35 @@
       {% endif %}
     </section>
   </div>
+  <div class="tables waitlists">
+    <section aria-labelledby="waiting">
+      <h2 id="waiting">候補名單</h2>
+      {% if waiting %}
+      <table>
+        <thead><tr><th scope="col">入座</th><th scope="col">桌型</th><th scope="col">順位</th><th scope="col">候補</th></tr></thead>
+        <tbody>
+        {% for time, size, rank, alias in waiting %}
+          <tr><td>{{ time }}</td><td>{{ size }} 人桌</td><td>第 {{ rank }} 位</td><td>{{ alias }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p>這天沒有候補。</p>{% endif %}
+    </section>
+    <section aria-labelledby="held">
+      <h2 id="held">保留中</h2>
+      {% for booking, alias, deadline in held %}
+      <p>{{ booking.period }}｜{{ booking.table_size }} 人桌 {{ booking.table }} 保留給 {{ alias }}｜截止 {{ deadline }}</p>
+      {% else %}<p>這天沒有保留中的桌位。</p>{% endfor %}
+    </section>
+  </div>
+  {% if simulated_time %}
+  <section class="notice-log" aria-labelledby="notices">
+    <h2 id="notices">模擬推播紀錄</h2>
+    {% for sent_at, message in notices %}
+    <article><time>{{ sent_at }}</time><p>{{ message }}</p></article>
+    {% else %}<p>目前沒有模擬推播。</p>{% endfor %}
+  </section>
+  {% endif %}
 </main>
 </body>
 </html>
